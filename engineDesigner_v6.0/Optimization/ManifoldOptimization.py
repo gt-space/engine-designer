@@ -98,14 +98,14 @@ def _evaluate_candidate(x, N_half_eval, engine_params, channel_geom, struct_para
 
     return flow_res, r_prof, A_prof, Dh_prof, t_wall, metal_mass, q_dyn_in
 
-# 1.Deteministic Manifold Optimization
+
 
 #Deterministic optimization using nominal fluid properties and dimensions:
 #Minimizes overall pressure requirement (dP_total) while maintaining a relatively uniform static pressure distribution
 def optimizeManifold(engine_params, channel_geom, struct_params,
                      n_ctrl=5, shape="circular", aspect_ratio=1.0,
                      max_maldistribution_pct=1.0, max_iter=50):
-
+# 1.Deteministic Manifold Optimization
     N_half_full = channel_geom["N_channels"] // 2
     N_half_opt = min(N_half_full, 15)
     fast_channel_geom, f_mult = _prepare_fast_channel_geom(engine_params, channel_geom, N_half_opt)

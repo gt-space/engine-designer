@@ -1,0 +1,33 @@
+=================================================================
+   REGEN ENGINE BOLTED FLANGE & FASTENER SIZING SUMMARY
+=================================================================
+
+[TOP INJECTOR FLANGE]  Axial Station Z = -384.92 mm
+  Recommended Bolt:         M8 x 1.25 (A286)
+  Number of Bolts (N_b):    18
+  Clearance Hole Dia:       9.0 mm
+  Bolt Circle Dia (BCD):    258.0 mm
+  Flange Outer Dia (OD):    282.0 mm
+  Flange Thickness (t_f):   20.5 mm (per flange half)
+  Radial Offset (Wall->CL): 16.8 mm
+  Outer Edge Distance:      12.0 mm
+  Bolt Arc / Chord Pitch:   45.0 mm / 44.8 mm
+  Install Torque per Bolt:  23.1 N*m
+  Separating Load (F_sep):  76.74 kN
+  Actual SF (Sep / Yield):  5.02 / 5.62
+  Est. Flange Ring Mass:    3.92 kg (single half)
+
+[MID-ENGINE SPLIT FLANGE (z_frac=0.50)]  Axial Station Z = -119.68 mm
+  Recommended Bolt:         M8 x 1.25 (A286)
+  Number of Bolts (N_b):    18
+  Clearance Hole Dia:       9.0 mm
+  Bolt Circle Dia (BCD):    258.0 mm
+  Flange Outer Dia (OD):    282.0 mm
+  Flange Thickness (t_f):   20.5 mm (per flange half)
+  Radial Offset (Wall->CL): 16.6 mm
+  Outer Edge Distance:      12.0 mm
+  Bolt Arc / Chord Pitch:   45.0 mm / 44.8 mm
+  Install Torque per Bolt:  23.1 N*m
+  Separating Load (F_sep):  82.25 kN
+  Actual SF (Sep / Yield):  4.69 / 5.25
+  Est. Flange Ring Mass:    3.90 kg (single half)

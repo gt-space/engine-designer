@@ -88,45 +88,63 @@ def loadEngineCoolantParameters(coolant_flow=None, mdot_override=None):
     }
 
 #Returns numbers for CAD geometry
-def build3DCADManifoldLoft(opt_results, channel_geom, n_cad_angles=361, n_section_pts=64):
+def build3DCADManifoldLoft(opt_results, channel_geom, n_cad_angles=361, n_section_pts=64,
+                           shape="semicircular", flat_orientation="wall"):
     theta_opt_rad = opt_results["theta_stations_rad"]
     r_opt = opt_results["r_manifold_profile"]
     t_opt = opt_results["t_wall_profile"]
-    
+
     R_base = channel_geom["R_manifold"]
-    z_base = channel_geom["z_manifold"]
-    
+    z_exit = channel_geom["z_manifold"]
+
     r_spline = PchipInterpolator(theta_opt_rad, r_opt)
     t_spline = PchipInterpolator(theta_opt_rad, t_opt)
-    
+
     theta_full = np.linspace(-np.pi, np.pi, n_cad_angles)
     abs_theta = np.abs(theta_full)
-    
+
     r_inner_full = r_spline(abs_theta)
     t_wall_full = t_spline(abs_theta)
     r_outer_full = r_inner_full + t_wall_full
-    
-    R_centerline = R_base + r_inner_full
+
+    if shape == "semicircular":
+        if flat_orientation == "wall":
+            # Flat sits on the outer nozzle wall (R_base), shifted upstream behind the exit lip
+            R_centerline = np.full_like(theta_full, R_base)
+            z_base = z_exit - np.max(r_outer_full)
+            phi = np.linspace(-0.5 * np.pi, 0.5 * np.pi, n_section_pts)  # Dome bulges radially outward (+R)
+        elif flat_orientation == "aft":
+            # Flat sits flush on the aft nozzle exit face (z_exit), dome bulges aft (+Z)
+            R_centerline = R_base + r_outer_full
+            z_base = z_exit
+            phi = np.linspace(0.0, np.pi, n_section_pts)  # Dome bulges aft (+Z)
+        else:
+            raise ValueError("flat_orientation must be 'wall' or 'aft'")
+    else:
+        R_centerline = R_base + r_outer_full
+        z_base = z_exit - np.max(r_outer_full)
+        phi = np.linspace(0.0, 2.0 * np.pi, n_section_pts)
+
     X_center = R_centerline * np.cos(theta_full)
     Y_center = R_centerline * np.sin(theta_full)
     Z_center = np.full_like(theta_full, z_base)
-    
-    phi = np.linspace(0.0, 2.0 * np.pi, n_section_pts)
+
     THETA, PHI = np.meshgrid(theta_full, phi, indexing="ij")
-    
     R_IN = r_inner_full[:, np.newaxis]
     R_OUT = r_outer_full[:, np.newaxis]
     R_CEN = R_centerline[:, np.newaxis]
-    
+
     X_inner = (R_CEN + R_IN * np.cos(PHI)) * np.cos(THETA)
     Y_inner = (R_CEN + R_IN * np.cos(PHI)) * np.sin(THETA)
     Z_inner = z_base + R_IN * np.sin(PHI)
-    
+
     X_outer = (R_CEN + R_OUT * np.cos(PHI)) * np.cos(THETA)
     Y_outer = (R_CEN + R_OUT * np.cos(PHI)) * np.sin(THETA)
     Z_outer = z_base + R_OUT * np.sin(PHI)
-    
+
     return {
+        "shape": shape,
+        "flat_orientation": flat_orientation,
         "theta_full_deg": np.degrees(theta_full),
         "theta_full_rad": theta_full,
         "r_inner_full_m": r_inner_full,
@@ -138,41 +156,73 @@ def build3DCADManifoldLoft(opt_results, channel_geom, n_cad_angles=361, n_sectio
         "mesh_outer": (X_outer, Y_outer, Z_outer)
     }
 
-#Export to CSV
-def exportManifoldGeometryToCSV(cad_data, opt_results, filename=None):
+
+def exportManifoldGeometryToTXT(cad_data, opt_results, filename=None, station_step_deg=30):
+    geometry_dir = Path(__file__).resolve().parent
     if filename is None:
-        output_path = Path(__file__).resolve().parent / "Manifold_CAD_Loft_Table.csv"
+        table_path = geometry_dir / "Manifold_CAD_Loft_Table.txt"
     else:
-        output_path = Path(filename)
-        if not output_path.is_absolute():
-            output_path = Path(__file__).resolve().parent / output_path.name
+        table_path = Path(filename)
+        if not table_path.is_absolute():
+            table_path = geometry_dir / table_path.name
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    table_path.parent.mkdir(parents=True, exist_ok=True)
+    curve_path = table_path.parent / "SW_Manifold_Centerline_Half.txt"
 
-    header = (
-        f"Optimized Single-Inlet Regen Manifold Loft Table | "
-        f"Optimal Inlet Wye Half-Angle: {opt_results['inlet_angle_deg']:.2f} deg | "
-        f"Maldistribution: {opt_results['maldistribution_pct']:.3f}%\n"
-        "Theta_deg,Centerline_X_mm,Centerline_Y_mm,Centerline_Z_mm,"
-        "Inner_Radius_mm,Outer_Radius_mm,Wall_Thickness_mm,Flow_Area_mm2"
-    )
-    
-    xyz_mm = cad_data["centerline_xyz"] * 1e3
+    shape = cad_data.get("shape", "circular")
+    theta_deg = cad_data["theta_full_deg"]
+
+    # Remap (X, Y, Z) -> (Axial_Z, Radial_X, Radial_Y) to match the DXF engine's X-axis
+    raw_xyz_mm = cad_data["centerline_xyz"] * 1e3
+    xyz_mm = np.column_stack((raw_xyz_mm[:, 2], raw_xyz_mm[:, 0], raw_xyz_mm[:, 1]))
+
     r_in_mm = cad_data["r_inner_full_m"] * 1e3
     r_out_mm = cad_data["r_outer_full_m"] * 1e3
     t_mm = cad_data["t_wall_full_m"] * 1e3
-    area_mm2 = np.pi * r_in_mm**2
-    
+    area_mm2 = (0.5 * np.pi * r_in_mm**2) if shape == "semicircular" else (np.pi * r_in_mm**2)
+
+    # 1. Headerless 3-column (X, Y, Z) tab-delimited curve for SolidWorks (0° to 180° half-ring)
+    half_mask = theta_deg >= -1e-6
+    np.savetxt(str(curve_path), xyz_mm[half_mask], fmt="%.5f", delimiter="\t")
+
+    # 2. Tab-delimited loft table (.txt)
+    if shape == "semicircular":
+        col_header = (
+            "Theta_deg\tX_mm\tY_mm\tmm\t"
+            "Outer_Flat_Width_mm\tOuter_Dome_Radius_mm\tWall_Thickness_mm\tFlow_Area_mm2"
+        )
+        col5, col6 = 2.0 * r_out_mm, r_out_mm
+    else:
+        col_header = (
+            "Theta_deg\tCenterline_X_mm\tCenterline_Y_mm\tCenterline_Z_mm\t"
+            "Inner_Dia_mm\tOuter_Dia_mm\tWall_Thickness_mm\tFlow_Area_mm2"
+        )
+        col5, col6 = 2.0 * r_in_mm, 2.0 * r_out_mm
+
+    header = (
+        f"Optimized Single-Inlet Regen Manifold Loft Table ({shape}, flat={cad_data.get('flat_orientation', 'wall')}) | "
+        f"Optimal Inlet Wye Half-Angle: {opt_results['inlet_angle_deg']:.2f} deg | "
+        f"Maldistribution: {opt_results['maldistribution_pct']:.3f}%\n"
+        + col_header
+    )
+
+    if station_step_deg is not None:
+        nearest_station = np.round(theta_deg / station_step_deg) * station_step_deg
+        idx = half_mask & np.isclose(theta_deg, nearest_station, atol=1e-4)
+    else:
+        idx = np.ones_like(theta_deg, dtype=bool)
+
     table = np.column_stack((
-        cad_data["theta_full_deg"],
-        xyz_mm[:, 0],
-        xyz_mm[:, 1],
-        xyz_mm[:, 2],
-        r_in_mm,
-        r_out_mm,
-        t_mm,
-        area_mm2
+        theta_deg[idx],
+        xyz_mm[idx, 0],
+        xyz_mm[idx, 1],
+        xyz_mm[idx, 2],
+        col5[idx],
+        col6[idx],
+        t_mm[idx],
+        area_mm2[idx],
     ))
-    
-    np.savetxt(str(output_path), table, delimiter=",", header=header, comments="# ", fmt="%.5f")
-    print(f"[Geometry] Saved 360-deg CAD Loft Table to: {output_path}")
+
+    np.savetxt(str(table_path), table, delimiter="\t", header=header, comments="# ", fmt="%.5f")
+    print(f"[Geometry] Saved SolidWorks Manifold Centerline TXT to: {curve_path}")
+    print(f"[Geometry] Saved Manifold CAD Loft Table TXT to: {table_path}")
